@@ -38,6 +38,21 @@ def extract_from_url(url: str):
         return {"status": "failed", "error": str(e)}
 
 
+def extract_from_screenshot(uploaded_file):
+    """Call API to extract business from screenshot."""
+    try:
+        files = {"file": (uploaded_file.name, uploaded_file.getvalue(), uploaded_file.type)}
+        response = requests.post(
+            f"{API_BASE_URL}/businesses/extract-screenshot",
+            files=files,
+            timeout=60
+        )
+        response.raise_for_status()
+        return response.json()
+    except requests.exceptions.RequestException as e:
+        return {"status": "failed", "error": str(e)}
+
+
 def create_manual_business(data: dict):
     """Call API to create manual business entry."""
     try:
@@ -170,7 +185,7 @@ if page == "Dashboard":
 elif page == "Add Business":
     st.header("Add Business")
 
-    tab1, tab2 = st.tabs(["Extract from URL", "Manual Entry"])
+    tab1, tab2, tab3 = st.tabs(["Extract from URL", "Upload Screenshot", "Manual Entry"])
 
     with tab1:
         st.subheader("Extract from URL")
@@ -223,6 +238,70 @@ elif page == "Add Business":
                 st.error("Please enter a URL")
 
     with tab2:
+        st.subheader("Upload Screenshot")
+        st.markdown("Upload a screenshot of a business listing. Our AI will extract all visible information automatically.")
+        st.info("💡 **Tip**: This bypasses website restrictions! Just take a screenshot of any business listing and upload it here.")
+
+        uploaded_file = st.file_uploader(
+            "Choose a screenshot image",
+            type=["png", "jpg", "jpeg", "webp"],
+            help="Upload a screenshot of a business listing from any website"
+        )
+
+        if uploaded_file is not None:
+            # Show preview
+            col1, col2 = st.columns([1, 2])
+            with col1:
+                st.image(uploaded_file, caption="Uploaded Screenshot")
+
+            with col2:
+                st.markdown("**File Details:**")
+                st.write(f"- Filename: {uploaded_file.name}")
+                st.write(f"- File size: {uploaded_file.size / 1024:.1f} KB")
+                st.write(f"- Type: {uploaded_file.type}")
+
+        if st.button("Extract from Screenshot", type="primary", disabled=uploaded_file is None):
+            if uploaded_file:
+                with st.spinner("Analyzing screenshot with vision AI... This may take 20-30 seconds."):
+                    result = extract_from_screenshot(uploaded_file)
+
+                if result.get("status") in ["success", "partial"]:
+                    st.success("Business extracted from screenshot!")
+
+                    if result.get("warnings"):
+                        st.warning("Warnings: " + ", ".join(result["warnings"]))
+
+                    business = result.get("business")
+                    if business:
+                        col1, col2 = st.columns(2)
+
+                        with col1:
+                            st.markdown("**Basic Information**")
+                            st.write(f"**Name:** {business.get('name')}")
+                            st.write(f"**Industry:** {business.get('industry', 'N/A')}")
+                            st.write(f"**Location:** {business.get('location', 'N/A')}")
+                            st.write(f"**Asking Price:** {format_currency(business.get('asking_price'))}")
+                            st.write(f"**Description:** {business.get('description', 'N/A')}")
+
+                        with col2:
+                            fm = business.get("financial_metrics") or {}
+                            bd = business.get("business_details") or {}
+
+                            st.markdown("**Financial Metrics**")
+                            st.write(f"**Annual Revenue:** {format_currency(fm.get('annual_revenue'))}")
+                            st.write(f"**EBITDA:** {format_currency(fm.get('ebitda'))}")
+                            st.write(f"**Profit Margin:** {format_percentage(fm.get('profit_margin'))}")
+
+                            st.markdown("**Business Details**")
+                            st.write(f"**Employees:** {bd.get('employees_count', 'N/A')}")
+                            st.write(f"**Years in Business:** {bd.get('years_in_business', 'N/A')}")
+
+                else:
+                    st.error(f"Extraction failed: {result.get('error', 'Unknown error')}")
+                    if result.get("warnings"):
+                        st.warning("Issues: " + ", ".join(result["warnings"]))
+
+    with tab3:
         st.subheader("Manual Entry")
         st.markdown("Manually enter business information for private listings or offline sources.")
 
